@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install PyYAML
+        run: python -m pip install --upgrade pip pyyaml
+
+      - name: Validate Jekyll config, frontmatter, colors, and portfolio assets
+        run: |
+          python - <<'PY'
+          import pathlib, sys, yaml
+
+          cfg = yaml.safe_load(pathlib.Path("_config.yml").read_text(encoding="utf-8"))
+          assert isinstance(cfg, dict) and cfg.get("title"), "_config.yml must define title"
+
+          rgb = cfg.get("color", {}).get("primary-rgb", "")
+          parts = [int(x.strip()) for x in str(rgb).split(",") if x.strip()]
+          assert len(parts) == 3 and all(0 <= v <= 255 for v in parts), f"Invalid primary-rgb: {rgb}"
+
+          posts = sorted(pathlib.Path("_posts").glob("*.markdown"))
+          assert posts, "Expected at least one post in _posts/"
+          for post in posts:
+              text = post.read_text(encoding="utf-8")
+              assert text.startswith("---"), f"Missing frontmatter in {post}"
+              fm = yaml.safe_load(text.split("---", 2)[1])
+              assert isinstance(fm, dict), f"Invalid frontmatter in {post}"
+              img = fm.get("img")
+              if img:
+                  img_path = pathlib.Path("img/portfolio") / img
+                  assert img_path.exists(), f"Missing image {img_path} referenced by {post}"
+
+          html_files = list(pathlib.Path("_includes").glob("*.html")) + [pathlib.Path("index.html")]
+          for html in html_files:
+              assert html.exists() and html.read_text(encoding="utf-8").strip(), f"Empty HTML file: {html}"
+
+          print(f"Validated _config.yml, {len(posts)} posts, and {len(html_files)} HTML templates.")
+          PY
